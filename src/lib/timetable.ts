@@ -1,0 +1,519 @@
+import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist'
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import mammoth from 'mammoth'
+import { createWorker } from 'tesseract.js'
+import ocrWorkerUrl from 'tesseract.js/dist/worker.min.js?url'
+import ocrCoreUrl from 'tesseract.js-core/tesseract-core-simd-lstm.wasm.js?url'
+import englishModelUrl from '@tesseract.js-data/eng/4.0.0/eng.traineddata.gz?url'
+import { timetableDays } from './vault'
+import type { TimetableDay, TimetableSession, TimetableVenueReview, VenueDictionaryEntry } from './vault'
+import { candidatesFromVenueMatches, extractVenueMatches, venueStatusForCandidates } from './venueRecognition'
+import { alignOmittedBreakCells, parseMatrixCell, parseRoomRowCell } from './matrixVenueParser'
+import { inferMatrixTimeSlots } from './matrixTime'
+
+export type TimetableExtraction = {
+  sheets: string[]
+  sessions: TimetableSession[]
+  text: string
+  rows: string[][]
+  usedOcr: boolean
+  warnings: string[]
+  venueReviews: TimetableVenueReview[]
+}
+
+export type ExtractionProgress = (message: string) => void
+
+const MAX_FILE_SIZE = 25 * 1024 * 1024
+const MAX_PDF_PAGES = 30
+
+export type TimetableColumn = 'day' | 'date' | 'startTime' | 'endTime' | 'courseCode' | 'courseName' | 'venue' | 'lecturer'
+export type TimetableColumnMapping = Partial<Record<TimetableColumn, number>>
+type Column = TimetableColumn
+type HeaderMapping = TimetableColumnMapping
+
+const headerAliases: Record<Column, string[]> = {
+  day: ['day', 'weekday'],
+  date: ['date', 'examdate', 'classdate'],
+  startTime: ['start', 'starttime', 'from', 'timefrom', 'begin', 'begins'],
+  endTime: ['end', 'endtime', 'to', 'timeto', 'finish', 'until'],
+  courseCode: ['coursecode', 'unitcode', 'subjectcode', 'modulecode'],
+  courseName: ['coursename', 'unitname', 'subjectname', 'modulename', 'title'],
+  venue: ['venue', 'room', 'location', 'classroom', 'place'],
+  lecturer: ['lecturer', 'instructor', 'teacher', 'tutor', 'facilitator'],
+}
+
+function normalized(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, '')
+}
+
+function escapePattern(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function isDay(value: string): value is TimetableDay {
+  return timetableDays.some((day) => day.toLowerCase() === value.trim().toLowerCase())
+}
+
+function dayFromText(value: string): TimetableDay | undefined {
+  const match = value.match(/\b(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b/i)
+  return match && isDay(match[1]) ? timetableDays.find((day) => day.toLowerCase() === match[1].toLowerCase()) : undefined
+}
+
+export function normalizeTimetableTime(value: string): string {
+  const normalizedTime = value.trim().replace(/(\d)\s*:\s*(\d{2})/g, '$1:$2')
+  const match = normalizedTime.match(/\b(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?\b/i)
+  if (!match) return ''
+  let hour = Number(match[1])
+  const minute = Number(match[2] ?? '0')
+  const meridiem = match[3]?.toLowerCase().replace(/\./g, '')
+  if (hour > 23 || minute > 59) return ''
+  if (meridiem) {
+    if (hour < 1) return ''
+    if (hour <= 12) {
+      if (meridiem === 'pm' && hour < 12) hour += 12
+      if (meridiem === 'am' && hour === 12) hour = 0
+    }
+  }
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
+}
+
+function timeRange(value: string, warnings?: string[]): [string, string] {
+  const parts = value.split(/\s*(?:-|–|—|to)\s*/i)
+  if (parts.length < 2) return ['', '']
+  const startTime = normalizeTimetableTime(parts[0])
+  let endTime = normalizeTimetableTime(parts[1])
+  const startHour = Number(startTime.slice(0, 2))
+  const endIsMidnight = /^\s*12\s*:\s*0{1,2}\s*a\.?m\.?\s*$/i.test(parts[1])
+  if (endIsMidnight && startHour >= 6 && startHour < 12 && endTime <= startTime) {
+    endTime = '12:00'
+    const warning = 'The source labels a daytime end time as 12 AM; it was interpreted as 12 PM (noon). Check the affected slot before saving.'
+    if (warnings && !warnings.includes(warning)) warnings.push(warning)
+  }
+  return [startTime, endTime]
+}
+
+function courseCodeFrom(value: string): string {
+  const code = value.match(/\b[A-Z]{2,6}(?:[\s-]*\d{1,5}[A-Z]?)(?:[\s-]+\d{1,3})?\b/i)?.[0]
+  return code?.replace(/\s+/g, ' ').trim() ?? ''
+}
+
+function dateFromText(value: string): string {
+  const match = value.match(/\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b/)
+  if (!match) return ''
+  return `${match[3]}-${match[2].padStart(2, '0')}-${match[1].padStart(2, '0')}`
+}
+
+function dayFromMatrixCell(value: string): TimetableDay | undefined {
+  const match = value.match(/\b(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b/i)
+  return match && isDay(match[1])
+    ? timetableDays.find((day) => day.toLowerCase() === match[1].toLowerCase())
+    : undefined
+}
+
+function extractMatrixTableSessions(
+  rows: string[][],
+  warnings: string[],
+  venueDictionary: VenueDictionaryEntry[],
+  tableNumber: number,
+  tableDay?: TimetableDay,
+): { sessions: TimetableSession[]; venueReviews: TimetableVenueReview[] } {
+  const headerIndex = rows.findIndex((row) =>
+    row.filter((cell) => timeRange(cell).every(Boolean)).length >= 2 &&
+    (normalized(row[0] ?? '').includes('day') ||
+      ['room', 'venue', 'location', 'classroom'].some((header) => normalized(row[0] ?? '').includes(header))),
+  )
+  if (headerIndex < 0) return { sessions: [], venueReviews: [] }
+
+  const alignedRows = alignOmittedBreakCells(rows, headerIndex)
+  const headers = alignedRows[headerIndex]
+  const timeSlots = inferMatrixTimeSlots(headers, (header) => timeRange(header, warnings))
+  const firstHeader = normalized(headers[0] ?? '')
+  const roomRows = ['room', 'venue', 'location', 'classroom'].some((header) => firstHeader.includes(header))
+  if (roomRows) {
+    if (!tableDay) return { sessions: [], venueReviews: [] }
+    const sessions: TimetableSession[] = []
+    for (let rowIndex = headerIndex + 1; rowIndex < alignedRows.length; rowIndex += 1) {
+      const row = alignedRows[rowIndex]
+      const venueLabel = row[0]?.trim() ?? ''
+      if (!venueLabel) continue
+      for (let column = 1; column < row.length; column += 1) {
+        const [startTime, endTime] = timeSlots[column] ?? ['', '']
+        const sourceText = row[column]?.trim() ?? ''
+        if (!startTime || !endTime || !sourceText) continue
+        const parsed = parseRoomRowCell(sourceText, venueLabel, venueDictionary)
+        if (!parsed.candidate) continue
+        for (const courseCode of parsed.courseCodes) {
+          sessions.push({
+            id: crypto.randomUUID(),
+            day: tableDay,
+            date: '',
+            startTime,
+            endTime,
+            courseCode,
+            courseName: '',
+            venue: parsed.candidate.canonicalName,
+            lecturer: '',
+            venueStatus: venueStatusForCandidates([parsed.candidate], parsed.candidate.recognized),
+            venueCandidates: [parsed.candidate],
+            sourceReference: `Table ${tableNumber}, row ${rowIndex + 1}, column ${column + 1}`,
+            sourceText,
+          })
+        }
+      }
+    }
+    return { sessions, venueReviews: [] }
+  }
+
+  const sessions: TimetableSession[] = []
+  const venueReviews: TimetableVenueReview[] = []
+  let currentDay: TimetableDay | undefined
+
+  for (let rowIndex = headerIndex + 1; rowIndex < alignedRows.length; rowIndex += 1) {
+    const row = alignedRows[rowIndex]
+    const rowDay = dayFromMatrixCell(row[0] ?? '') ?? currentDay
+    if (!rowDay) continue
+    currentDay = rowDay
+    for (let column = 1; column < row.length; column += 1) {
+      const [startTime, endTime] = timeSlots[column] ?? ['', '']
+      if (!startTime || !endTime) continue
+      const sourceText = row[column].trim()
+      if (!sourceText) continue
+      const sourceReference = `Table ${tableNumber}, row ${rowIndex + 1}, column ${column + 1}`
+      const parsed = parseMatrixCell(sourceText, venueDictionary)
+
+      const sourceDate = dateFromText(row[0] ?? '')
+      const addReview = (label: string, candidates: ReturnType<typeof candidatesFromVenueMatches>, text: string) => {
+        if (!candidates.length) return
+        venueReviews.push({
+          id: crypto.randomUUID(),
+          day: rowDay,
+          date: sourceDate,
+          startTime,
+          endTime,
+          courseCodes: [],
+          candidates,
+          sourceReference: `${sourceReference} (${label})`,
+          sourceText: text,
+          status: 'Needs Review',
+        })
+      }
+      addReview('unassigned venue text', parsed.strays, parsed.strayText)
+      addReview('shared venue pool', parsed.pool, parsed.poolText)
+
+      for (const [courseCode, assignment] of parsed.assignments) {
+        const venue = assignment.candidates.map((candidate) => candidate.canonicalName).join(', ')
+        sessions.push({
+          id: crypto.randomUUID(),
+          day: rowDay,
+          date: sourceDate,
+          startTime,
+          endTime,
+          courseCode,
+          courseName: '',
+          venue,
+          lecturer: '',
+          venueStatus: venueStatusForCandidates(assignment.candidates, assignment.clear),
+          venueCandidates: assignment.candidates,
+          sourceReference,
+          sourceText,
+        })
+      }
+    }
+  }
+  return { sessions, venueReviews }
+}
+
+function extractMatrixSessions(
+  tables: string[][][],
+  warnings: string[],
+  venueDictionary: VenueDictionaryEntry[],
+  tableDays: Array<TimetableDay | undefined> = [],
+): { sessions: TimetableSession[]; venueReviews: TimetableVenueReview[] } {
+  return tables.reduce((result, rows, index) => {
+    const extracted = extractMatrixTableSessions(rows, warnings, venueDictionary, index + 1, tableDays[index])
+    result.sessions.push(...extracted.sessions)
+    result.venueReviews.push(...extracted.venueReviews)
+    return result
+  }, { sessions: [] as TimetableSession[], venueReviews: [] as TimetableVenueReview[] })
+}
+
+function headerMapping(row: string[]): HeaderMapping | undefined {
+  const mapping: HeaderMapping = {}
+  row.forEach((value, index) => {
+    const header = normalized(value)
+    for (const [column, aliases] of Object.entries(headerAliases) as [Column, string[]][]) {
+      if (aliases.includes(header) || aliases.some((alias) => header.startsWith(alias))) mapping[column] = index
+    }
+  })
+  return mapping.courseCode !== undefined && (mapping.day !== undefined || mapping.startTime !== undefined)
+    ? mapping
+    : undefined
+}
+
+function parseGridRow(
+  row: string[],
+  mapping: HeaderMapping | undefined,
+  previousDay: string,
+  venueDictionary: VenueDictionaryEntry[] = [],
+  sourceReference = '',
+): { session?: Omit<TimetableSession, 'id'>; day: string } {
+  const cells = row.map((cell) => cell.trim()).filter(Boolean)
+  const dayCell = mapping?.day === undefined ? cells.find((cell) => dayFromText(cell)) ?? '' : (row[mapping.day] ?? '').trim()
+  const resolvedDay = dayFromText(dayCell)
+  const day: TimetableDay | '' = resolvedDay ?? (isDay(previousDay) ? previousDay : '')
+  const value = (column: Column) => mapping?.[column] === undefined ? '' : (row[mapping[column]!] ?? '').trim()
+  const timeText = mapping?.startTime === undefined ? cells.find((cell) => timeRange(cell).every(Boolean)) ?? '' : value('startTime')
+  let [startTime, endTime] = mapping?.endTime === undefined ? timeRange(timeText) : [normalizeTimetableTime(timeText), normalizeTimetableTime(value('endTime'))]
+  if (!startTime || !endTime) {
+    const combined = cells.find((cell) => timeRange(cell).every(Boolean))
+    if (combined) [startTime, endTime] = timeRange(combined)
+  }
+  const rawCode = value('courseCode') || cells.find((cell) => courseCodeFrom(cell)) || ''
+  const courseCode = courseCodeFrom(rawCode)
+  if (!day || !startTime || !endTime || !courseCode) return { day }
+
+  const mappedName = value('courseName')
+  const courseName = mappedName || cells.find((cell) => cell !== dayCell && cell !== rawCode && !timeRange(cell).every(Boolean) && cell !== value('venue') && cell !== value('lecturer')) || ''
+  const rawVenue = value('venue')
+  const courseRanges = [...rawCode.matchAll(new RegExp(escapePattern(courseCode), 'gi'))]
+    .map((match) => [match.index, match.index + match[0].length] as [number, number])
+  const venueCandidates = candidatesFromVenueMatches(rawVenue
+    ? extractVenueMatches(rawVenue, venueDictionary)
+    : extractVenueMatches(cells.find((cell) => cell.includes(courseCode)) ?? '', venueDictionary, courseRanges))
+  const venue = rawVenue || venueCandidates.map((candidate) => candidate.canonicalName).join(', ')
+  return {
+    day,
+    session: {
+      day,
+      date: dateFromText(value('date') || dayCell),
+      startTime,
+      endTime,
+      courseCode,
+      courseName,
+      venue,
+      lecturer: value('lecturer'),
+      venueStatus: rawVenue ? venueStatusForCandidates(venueCandidates, true) : venueStatusForCandidates(venueCandidates, venueCandidates.length > 0),
+      venueCandidates,
+      sourceReference,
+      sourceText: row.filter(Boolean).join(' | '),
+    },
+  }
+}
+
+function extractSessions(rows: string[][], venueDictionary: VenueDictionaryEntry[] = []): TimetableSession[] {
+  let mapping: HeaderMapping | undefined
+  let previousDay = ''
+  const sessions: TimetableSession[] = []
+  for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
+    const row = rows[rowIndex]
+    const candidateMapping = headerMapping(row)
+    if (candidateMapping) {
+      mapping = candidateMapping
+      continue
+    }
+    const parsed = parseGridRow(row, mapping, previousDay, venueDictionary, `Row ${rowIndex + 1}`)
+    previousDay = parsed.day
+    if (parsed.session) sessions.push({ id: crypto.randomUUID(), ...parsed.session })
+  }
+  return sessions
+}
+
+export function mapTimetableRows(
+  rows: string[][],
+  mapping: TimetableColumnMapping,
+  venueDictionary: VenueDictionaryEntry[] = [],
+): TimetableSession[] {
+  let previousDay = ''
+  const start = headerMapping(rows[0] ?? []) ? 1 : 0
+  const sessions: TimetableSession[] = []
+  for (const row of rows.slice(start)) {
+    const parsed = parseGridRow(row, mapping, previousDay, venueDictionary, `Row ${start + sessions.length + 1}`)
+    previousDay = parsed.day
+    if (parsed.session) sessions.push({ id: crypto.randomUUID(), ...parsed.session })
+  }
+  return sessions
+}
+
+export function timetableColumnName(index: number, headerRow: string[]): string {
+  return headerRow[index]?.trim() || `Column ${index + 1}`
+}
+
+function textRows(text: string): string[][] {
+  return text.split(/\r?\n/).map((line) => line.split(/\t+|\s{2,}|\|/).map((cell) => cell.trim()).filter(Boolean)).filter((row) => row.length)
+}
+
+async function extractExcel(file: File): Promise<{ sheets: string[]; rows: string[][]; tables: string[][][] }> {
+  const { default: ExcelJS } = await import('exceljs')
+  const workbook = new ExcelJS.Workbook()
+  await workbook.xlsx.load(await file.arrayBuffer())
+  const rows: string[][] = []
+  const tables: string[][][] = []
+  for (const sheet of workbook.worksheets) {
+    const sheetRows: string[][] = []
+    for (let rowIndex = 1; rowIndex <= sheet.rowCount; rowIndex += 1) {
+      const row = sheet.getRow(rowIndex)
+      const values = Array.from({ length: sheet.columnCount }, (_, index) => row.getCell(index + 1).text.trim())
+      if (values.some(Boolean)) {
+        rows.push(values)
+        sheetRows.push(values)
+      }
+    }
+    tables.push(sheetRows)
+  }
+  return { sheets: workbook.worksheets.map((sheet) => sheet.name), rows, tables }
+}
+
+async function extractDocx(file: File): Promise<{ text: string; tableRows: string[][]; tables: string[][][]; tableDays: Array<TimetableDay | undefined> }> {
+  const result = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() })
+  const document = new DOMParser().parseFromString(result.value, 'text/html')
+  const tableElements = Array.from(document.querySelectorAll('table'))
+  const tableDayByElement = new Map<HTMLTableElement, TimetableDay | undefined>()
+  let currentDay: TimetableDay | undefined
+  for (const child of Array.from(document.body.children)) {
+    if (child.tagName.toLowerCase() === 'table') {
+      tableDayByElement.set(child as HTMLTableElement, currentDay)
+      continue
+    }
+    currentDay = dayFromMatrixCell(child.textContent ?? '') ?? currentDay
+    for (const table of Array.from(child.querySelectorAll('table'))) {
+      tableDayByElement.set(table, currentDay)
+    }
+  }
+  const tables = tableElements.map((table) =>
+    Array.from(table.querySelectorAll('tr')).map((row) =>
+      Array.from(row.querySelectorAll('th, td')).map((cell) => {
+        const blocks = Array.from(cell.querySelectorAll('p, li'))
+          .filter((block) => !block.parentElement?.closest('p, li'))
+          .map((block) => block.textContent?.trim() ?? '')
+          .filter(Boolean)
+        return blocks.length ? blocks.join('\n') : cell.textContent?.trim() ?? ''
+      }),
+    ).filter((row) => row.some(Boolean)),
+  )
+  const tableDays = tableElements.map((table) => tableDayByElement.get(table))
+  const rows = tables.flat()
+  const text = rows.length
+    ? rows.map((row) => row.join('\t')).join('\n')
+    : (await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() })).value
+  return { text, tableRows: rows, tables, tableDays }
+}
+
+async function extractPdf(file: File, progress: ExtractionProgress): Promise<{ text: string; scanned: boolean }> {
+  GlobalWorkerOptions.workerSrc = pdfWorkerUrl
+  const loadingTask = getDocument({
+    data: new Uint8Array(await file.arrayBuffer()),
+    useWorkerFetch: false,
+    stopAtErrors: true,
+  })
+
+  const pdfDocument = await loadingTask.promise
+  try {
+    if (pdfDocument.numPages > MAX_PDF_PAGES) {
+      throw new Error(`PDFs are limited to ${MAX_PDF_PAGES} pages for local processing.`)
+    }
+    const pages: string[] = []
+    for (let pageNumber = 1; pageNumber <= pdfDocument.numPages; pageNumber += 1) {
+      const page = await pdfDocument.getPage(pageNumber)
+      const content = await page.getTextContent()
+      const lines = new Map<number, Array<{ x: number; text: string }>>()
+      for (const item of content.items) {
+        if (!('str' in item) || !item.str.trim()) continue
+        const y = Math.round(item.transform[5] / 3) * 3
+        const line = lines.get(y) ?? []
+        line.push({ x: item.transform[4], text: item.str.trim() })
+        lines.set(y, line)
+      }
+      const pageText = [...lines.entries()]
+        .sort(([left], [right]) => right - left)
+        .map(([, line]) => line.sort((a, b) => a.x - b.x).map((item) => item.text).join('\t'))
+        .join('\n')
+      pages.push(pageText)
+    }
+    const text = pages.join('\n')
+    if (text.replace(/\s/g, '').length > 40) return { text, scanned: false }
+
+    progress(`No selectable text found. Running offline OCR on ${pdfDocument.numPages} pages...`)
+    const model = await fetch(englishModelUrl)
+    if (!model.ok) throw new Error('The bundled English OCR model could not be loaded.')
+    const modelData = new Uint8Array(await model.arrayBuffer())
+    const worker = await createWorker([{ code: 'eng', data: modelData }], 1, {
+      workerPath: ocrWorkerUrl,
+      corePath: ocrCoreUrl,
+      cacheMethod: 'none',
+      workerBlobURL: false,
+    })
+    try {
+      for (let pageNumber = 1; pageNumber <= pdfDocument.numPages; pageNumber += 1) {
+        progress(`Offline OCR: page ${pageNumber} of ${pdfDocument.numPages}...`)
+        const page = await pdfDocument.getPage(pageNumber)
+        const viewport = page.getViewport({ scale: 1.5 })
+        const canvas = window.document.createElement('canvas')
+        canvas.width = Math.ceil(viewport.width)
+        canvas.height = Math.ceil(viewport.height)
+        const context = canvas.getContext('2d')
+        if (!context) throw new Error('Could not prepare a page image for local OCR.')
+        await page.render({ canvasContext: context, canvas, viewport }).promise
+        pages[pageNumber - 1] = (await worker.recognize(canvas)).data.text
+      }
+    } finally {
+      await worker.terminate()
+    }
+    return { text: pages.join('\n'), scanned: true }
+  } finally {
+    await loadingTask.destroy()
+  }
+}
+
+export async function extractTimetable(
+  file: File,
+  progress: ExtractionProgress = () => undefined,
+  venueDictionary: VenueDictionaryEntry[] = [],
+): Promise<TimetableExtraction> {
+  if (file.size > MAX_FILE_SIZE) throw new Error('Timetable documents are limited to 25 MB.')
+  const extension = file.name.split('.').pop()?.toLowerCase()
+  let text = ''
+  let sheets: string[] = []
+  let usedOcr = false
+
+  if (extension === 'xlsx') {
+    progress('Reading Excel worksheets offline...')
+    const result = await extractExcel(file)
+    sheets = result.sheets
+    const matrix = extractMatrixSessions(result.tables, [], venueDictionary)
+    if (matrix.sessions.length || matrix.venueReviews.length) {
+      return { sheets, ...matrix, rows: result.rows, text: result.rows.map((row) => row.join('\t')).join('\n'), usedOcr, warnings: [] }
+    }
+    const sessions = extractSessions(result.rows, venueDictionary)
+    return { sheets, sessions, venueReviews: [], rows: result.rows, text: result.rows.map((row) => row.join('\t')).join('\n'), usedOcr, warnings: [] }
+  }
+  if (extension === 'docx') {
+    progress('Extracting Word text and tables offline...')
+    const result = await extractDocx(file)
+    text = result.text
+    const warnings: string[] = []
+    const matrix = extractMatrixSessions(result.tables, warnings, venueDictionary, result.tableDays)
+    if (matrix.sessions.length || matrix.venueReviews.length) {
+      return { sheets, ...matrix, rows: result.tableRows, text, usedOcr, warnings }
+    }
+  } else if (extension === 'pdf') {
+    progress('Reading PDF pages offline...')
+    const result = await extractPdf(file, progress)
+    text = result.text
+    usedOcr = result.scanned
+  } else {
+    throw new Error('Choose a DOCX, text-based/scanned PDF, or XLSX timetable file.')
+  }
+
+  const rows = textRows(text)
+  const matrix = extractMatrixSessions([rows], [], venueDictionary)
+  return {
+    sheets,
+    sessions: matrix.sessions.length || matrix.venueReviews.length ? matrix.sessions : extractSessions(rows, venueDictionary),
+    venueReviews: matrix.sessions.length || matrix.venueReviews.length ? matrix.venueReviews : [],
+    rows,
+    text,
+    usedOcr,
+    warnings: [],
+  }
+}
+

@@ -1,0 +1,1098 @@
+.timetable-organizer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  color: #25334a;
+  font-size: 12px;
+}
+
+.timetable-organizer > * {
+  min-width: 0;
+}
+
+.timetable-organizer .panel {
+  padding: 18px;
+}
+
+.timetable-section-heading {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin-bottom: 15px;
+}
+
+.timetable-heading-icon {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: #eaf2ff;
+  color: #397bd3;
+}
+
+.timetable-section-heading h2,
+.timetable-preview-heading h2 {
+  margin: 0;
+  color: #26364f;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.timetable-section-heading p,
+.timetable-preview-heading p {
+  margin: 4px 0 0;
+  color: #8995a6;
+  font-size: 10px;
+}
+
+.timetable-upload-controls,
+.timetable-meta-actions,
+.timetable-export-actions,
+.timetable-correction-actions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.timetable-upload-button {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.timetable-upload-button input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.timetable-upload-controls > span {
+  color: #8995a6;
+  font-size: 10px;
+}
+
+.timetable-progress {
+  margin: 12px 0 0;
+  color: #397bd3;
+}
+
+.timetable-saved-docs {
+  display: grid;
+  gap: 8px;
+  margin-top: 15px;
+}
+
+.timetable-saved-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: #43536b;
+  font-size: 11px;
+}
+
+.timetable-saved-heading span {
+  color: #8995a6;
+  font-size: 9px;
+}
+
+.timetable-saved-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.timetable-saved-list article {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 7px;
+  border: 1px solid #e8edf4;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.timetable-saved-list article.selected {
+  border-color: #9abce6;
+  background: #f4f8fe;
+}
+
+.timetable-saved-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  color: #397bd3;
+  text-align: left;
+}
+
+.timetable-saved-open > span {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.timetable-saved-open strong,
+.timetable-saved-open small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.timetable-saved-open strong {
+  color: #34445b;
+  font-size: 10px;
+}
+
+.timetable-saved-open small {
+  color: #8995a6;
+  font-size: 8px;
+}
+
+.timetable-saved-docs label,
+.timetable-document-meta > label,
+.timetable-additional-filters label,
+.timetable-appearance-controls label {
+  display: grid;
+  gap: 5px;
+  color: #64748b;
+  font-size: 10px;
+}
+
+.timetable-saved-docs label {
+  width: min(440px, 100%);
+}
+
+.timetable-organizer input:not([type="color"]),
+.timetable-organizer select {
+  min-width: 0;
+  height: 34px;
+  padding: 0 9px;
+  border: 1px solid #e3e9f1;
+  border-radius: 6px;
+  outline-color: #8cb4e9;
+  background: #fff;
+  color: #34445b;
+  font: inherit;
+}
+
+.timetable-message {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 13px;
+  padding: 10px 12px;
+  border-radius: 7px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.timetable-message.error {
+  background: #fff1f0;
+  color: #ac382f;
+}
+
+.timetable-message.success {
+  background: #edfbf3;
+  color: #247748;
+}
+
+.timetable-document-meta {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr) minmax(180px, 1.3fr);
+  gap: 13px;
+  align-items: end;
+}
+
+.timetable-document-source {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 7px 3px;
+  color: #5484c1;
+}
+
+.timetable-document-source span,
+.timetable-document-source strong,
+.timetable-document-source small {
+  display: block;
+  min-width: 0;
+}
+
+.timetable-document-source strong {
+  overflow: hidden;
+  color: #34445b;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.timetable-document-source small {
+  margin-top: 4px;
+  color: #8995a6;
+  font-size: 9px;
+}
+
+.timetable-meta-actions {
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+  padding-top: 5px;
+  border-top: 1px solid #edf0f5;
+}
+
+.timetable-save-hint {
+  margin-right: auto;
+  color: #8995a6;
+  font-size: 10px;
+}
+
+.timetable-code-entry {
+  display: flex;
+  gap: 8px;
+}
+
+.timetable-code-entry input {
+  width: min(360px, 100%);
+}
+
+.timetable-available-courses {
+  margin-top: 13px;
+  padding: 11px 12px;
+  border: 1px solid #e8edf4;
+  border-radius: 7px;
+  background: #fbfcfe;
+}
+
+.timetable-available-courses > div:first-child {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.timetable-available-courses strong {
+  color: #43536b;
+  font-size: 10px;
+}
+
+.timetable-available-courses > div:first-child span {
+  color: #8995a6;
+  font-size: 9px;
+}
+
+.timetable-course-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 150px;
+  overflow: auto;
+}
+
+.timetable-course-list button {
+  min-height: 25px;
+  padding: 4px 8px;
+  border: 1px solid #e0e7f0;
+  border-radius: 14px;
+  background: #fff;
+  color: #53647b;
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.timetable-course-list button:hover {
+  border-color: #9abce6;
+  color: #2867b0;
+}
+
+.timetable-course-list button.selected {
+  border-color: #9abce6;
+  background: #edf5ff;
+  color: #2867b0;
+  font-weight: 700;
+}
+
+.timetable-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  margin-top: 10px;
+}
+
+.timetable-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 7px 5px 10px;
+  border: 1px solid #d5e5fb;
+  border-radius: 20px;
+  background: #f0f6ff;
+  color: #2e65a9;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.timetable-chip button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.timetable-filter-hint {
+  color: #929eae;
+  font-size: 10px;
+}
+
+.timetable-additional-filters {
+  display: grid;
+  grid-template-columns: minmax(135px, 1.2fr) minmax(110px, .75fr) minmax(110px, .75fr) minmax(135px, 1.2fr) auto;
+  align-items: end;
+  gap: 10px;
+  margin-top: 13px;
+  padding-top: 13px;
+  border-top: 1px solid #edf0f5;
+}
+
+.timetable-organizer .text-button {
+  height: 34px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: #397bd3;
+  font-size: 10px;
+}
+
+.timetable-icon-button {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #e3e9f1;
+  border-radius: 6px;
+  background: white;
+  color: #6a788b;
+}
+
+.timetable-icon-button.danger:hover {
+  border-color: #f1c7c3;
+  color: #b34037;
+}
+
+.timetable-appearance-controls {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.timetable-course-colors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+  margin-top: 13px;
+  padding-top: 12px;
+  border-top: 1px solid #edf0f5;
+}
+
+.timetable-course-colors > strong {
+  color: #64748b;
+  font-size: 10px;
+}
+
+.timetable-course-colors > label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #56657a;
+  font-size: 10px;
+}
+
+.timetable-course-colors input[type="color"] {
+  width: 22px;
+  height: 22px;
+  padding: 2px;
+  border: 1px solid #e3e9f1;
+  border-radius: 5px;
+  background: white;
+}
+
+.timetable-color-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+}
+
+.timetable-editor-head,
+.timetable-edit-row {
+  display: grid;
+  grid-template-columns: 1fr .8fr .8fr 1.1fr 1.35fr 1fr 1fr 30px;
+  align-items: center;
+  gap: 6px;
+}
+
+.timetable-column-mapping {
+  margin-bottom: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid #e8edf4;
+}
+
+.timetable-mapping-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 9px;
+}
+
+.timetable-mapping-fields label {
+  display: grid;
+  gap: 5px;
+  color: #64748b;
+  font-size: 10px;
+}
+
+.timetable-source-preview {
+  margin: 12px 0;
+  padding: 10px;
+  border-radius: 6px;
+  background: #f7f9fc;
+  color: #68778b;
+  font-size: 10px;
+}
+
+.timetable-source-preview > strong {
+  color: #43536b;
+}
+
+.timetable-source-preview p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 7px 0 0;
+}
+
+.timetable-source-preview b {
+  color: #43536b;
+}
+
+.timetable-editor-head {
+  padding: 0 0 7px;
+  color: #7f8da0;
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.timetable-edit-row {
+  padding: 6px 0;
+  border-top: 1px solid #eff2f6;
+}
+
+.timetable-edit-row input,
+.timetable-edit-row select {
+  width: 100%;
+  padding: 0 6px;
+  font-size: 10px;
+}
+
+.timetable-correction-actions {
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+
+.timetable-preview-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  align-items: center;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #edf0f5;
+}
+
+.timetable-preview-heading .eyebrow {
+  color: #6684a9;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .8px;
+}
+
+.timetable-preview-heading h2 {
+  margin-top: 5px;
+  font-size: 16px;
+}
+
+.timetable-export-actions {
+  flex-shrink: 0;
+}
+
+.timetable-week-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+  font-size: var(--timetable-font-size, 13px);
+}
+
+.timetable-day-column {
+  min-width: 0;
+}
+
+.timetable-day-column h3 {
+  margin: 0 0 8px;
+  padding: 8px 9px;
+  border-radius: 6px;
+  background: #f3f6fa;
+  color: #4a5b72;
+  font-size: 11px;
+}
+
+.timetable-session-card {
+  display: grid;
+  gap: 5px;
+  margin: 0 0 8px;
+  padding: 10px;
+  border-left: 3px solid currentColor;
+  border-radius: 7px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.timetable-session-card strong {
+  font-size: 1em;
+}
+
+.timetable-session-card span,
+.timetable-session-card small {
+  font-size: .82em;
+}
+
+.timetable-session-card span:first-of-type {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.timetable-conflict {
+  display: flex;
+  gap: 9px;
+  margin: 12px 0;
+  padding: 10px;
+  border: 1px solid #f1d59d;
+  border-radius: 7px;
+  background: #fff9eb;
+  color: #94651a;
+}
+
+.timetable-conflict > span,
+.timetable-conflict small {
+  display: block;
+}
+
+.timetable-conflict small {
+  margin-top: 4px;
+  font-size: 10px;
+}
+
+.timetable-empty,
+.timetable-loading {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 34px 16px;
+  color: #8693a4;
+  text-align: center;
+}
+
+.timetable-empty > svg {
+  color: #6991c4;
+  font-size: 22px;
+}
+
+.timetable-empty strong {
+  color: #46566d;
+}
+
+.timetable-empty span {
+  font-size: 10px;
+}
+
+.timetable-empty .secondary-button {
+  margin-top: 5px;
+}
+
+.timetable-venues,
+.timetable-review {
+  min-width: 0;
+}
+
+.timetable-venues .timetable-section-heading > div,
+.timetable-review .timetable-section-heading > div {
+  min-width: 0;
+  flex: 1;
+}
+
+.timetable-compact-button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.timetable-venue-form {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(120px, 1fr));
+  gap: 10px;
+  padding: 13px;
+  border: 1px solid #e8edf4;
+  border-radius: 8px;
+  background: #fbfcfe;
+}
+
+.timetable-venue-form > label,
+.timetable-venue-search,
+.timetable-review-assignment {
+  display: grid;
+  gap: 5px;
+  color: #64748b;
+  font-size: 10px;
+}
+
+.timetable-venue-form-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.timetable-venue-search {
+  width: min(360px, 100%);
+  margin: 12px 0;
+}
+
+.timetable-venue-list {
+  display: grid;
+  gap: 7px;
+}
+
+.timetable-venue-list > article {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding: 9px 10px;
+  border: 1px solid #edf0f5;
+  border-radius: 7px;
+  background: #fff;
+}
+
+.timetable-venue-list > article > span {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+  min-width: 150px;
+}
+
+.timetable-venue-list > article strong {
+  color: #34445b;
+  font-size: 11px;
+}
+
+.timetable-venue-list > article small {
+  color: #8995a6;
+  font-size: 9px;
+  overflow-wrap: anywhere;
+}
+
+.timetable-venue-delete-confirm {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 11px 12px;
+  border: 1px solid #f1d2ce;
+  border-radius: 7px;
+  background: #fff7f6;
+  color: #873a33;
+}
+
+.timetable-venue-delete-confirm > strong {
+  font-size: 11px;
+}
+
+.timetable-venue-delete-confirm p {
+  flex: 1;
+  margin: 0;
+  color: #875f5a;
+  font-size: 10px;
+}
+
+.timetable-venue-delete-confirm > div {
+  display: flex;
+  gap: 7px;
+}
+
+.timetable-organizer .danger-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 11px;
+  border: 1px solid #e9aaa4;
+  border-radius: 6px;
+  background: #b94137;
+  color: #fff;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.timetable-organizer .danger-button:hover {
+  border-color: #a9352c;
+  background: #a9352c;
+}
+
+.timetable-review-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 12px;
+}
+
+.timetable-review-summary > span {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 6px 9px;
+  border: 1px solid #e8edf4;
+  border-radius: 16px;
+  background: #f8fafc;
+  color: #77869a;
+  font-size: 9px;
+}
+
+.timetable-review-summary strong {
+  color: #354a65;
+  font-size: 11px;
+}
+
+.timetable-review-list {
+  display: grid;
+  gap: 10px;
+}
+
+.timetable-review-card {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #ead8b5;
+  border-radius: 8px;
+  background: #fffdf8;
+}
+
+.timetable-review-card.ambiguous {
+  border-color: #e6c6c1;
+  background: #fffafa;
+}
+
+.timetable-review-card-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: #43536b;
+  font-size: 10px;
+}
+
+.timetable-venue-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 7px;
+  border-radius: 12px;
+  background: #fff0d4;
+  color: #93610f;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.timetable-venue-status.unrecognized {
+  background: #fff0ef;
+  color: #a33a32;
+}
+
+.timetable-review-candidates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-top: 10px;
+}
+
+.timetable-venue-candidate {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 4px 7px 4px 9px;
+  border: 1px solid #e8d7b6;
+  border-radius: 16px;
+  background: #fff;
+  color: #6c511f;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.timetable-venue-candidate.recognized {
+  border-color: #c9e6d3;
+  color: #28774a;
+}
+
+.timetable-venue-candidate.unrecognized {
+  border-color: #efc9c5;
+  color: #a43c34;
+}
+
+.timetable-venue-candidate small {
+  font-size: 8px;
+  font-weight: 400;
+}
+
+.timetable-venue-candidate button {
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 10px;
+  background: #f3f6fa;
+  color: #4a6688;
+  font: inherit;
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.timetable-venue-candidate button[aria-label] {
+  padding: 1px 3px;
+  background: transparent;
+  color: #a43c34;
+}
+
+.timetable-review-warning {
+  margin: 9px 0 0;
+  color: #946b3e;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.timetable-review-assignment {
+  width: min(360px, 100%);
+  margin-top: 10px;
+}
+
+.timetable-review-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 10px;
+}
+
+.timetable-review-actions details {
+  flex: 1 0 100%;
+  margin-top: 3px;
+  color: #66758a;
+  font-size: 10px;
+}
+
+.timetable-review-actions details summary {
+  width: fit-content;
+  color: #397bd3;
+  cursor: pointer;
+}
+
+.timetable-review-actions details small {
+  display: block;
+  margin-top: 7px;
+  color: #75849a;
+}
+
+.timetable-review-actions pre {
+  max-height: 160px;
+  overflow: auto;
+  margin: 6px 0 0;
+  padding: 9px;
+  border-radius: 6px;
+  background: #f5f7fa;
+  color: #43536b;
+  font: inherit;
+  font-size: 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.timetable-review-empty {
+  margin: 0;
+  color: #8995a6;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.timetable-venue-list > .timetable-review-empty {
+  padding: 10px;
+}
+
+.timetable-organizer button:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+
+@media (max-width: 980px) {
+  .timetable-document-meta {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .timetable-venue-form {
+    grid-template-columns: repeat(2, minmax(120px, 1fr));
+  }
+
+  .timetable-document-source {
+    grid-column: 1 / -1;
+  }
+
+  .timetable-additional-filters {
+    grid-template-columns: repeat(2, minmax(130px, 1fr));
+  }
+
+  .timetable-editor-head {
+    display: none;
+  }
+
+  .timetable-edit-row {
+    grid-template-columns: repeat(2, minmax(100px, 1fr)) 30px;
+  }
+
+  .timetable-edit-row .timetable-icon-button {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .timetable-appearance-controls {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 620px) {
+  .timetable-organizer .panel {
+    padding: 13px;
+  }
+
+  .timetable-upload-controls,
+  .timetable-preview-heading {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .timetable-section-heading {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .timetable-compact-button {
+    margin-left: 47px;
+  }
+
+  .timetable-venue-form {
+    grid-template-columns: 1fr;
+  }
+
+  .timetable-venue-form-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .timetable-review-actions > button,
+  .timetable-review-actions > .text-button {
+    min-height: 34px;
+  }
+
+  .timetable-upload-controls > span {
+    line-height: 1.5;
+  }
+
+  .timetable-document-meta {
+    grid-template-columns: 1fr;
+  }
+
+  .timetable-document-source,
+  .timetable-meta-actions {
+    grid-column: auto;
+  }
+
+  .timetable-meta-actions {
+    flex-wrap: wrap;
+  }
+
+  .timetable-additional-filters {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .timetable-export-actions {
+    flex-wrap: wrap;
+  }
+
+  .timetable-week-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media print {
+  body,
+  .app-shell,
+  .main-content,
+  .workspace {
+    min-height: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: white !important;
+  }
+
+  .sidebar,
+  .topbar,
+  .page-heading,
+  .timetable-upload,
+  .timetable-document-meta,
+  .timetable-filters,
+  .timetable-appearance,
+  .timetable-corrections,
+  .timetable-export-actions {
+    display: none !important;
+  }
+
+  .workspace {
+    padding: 0 !important;
+  }
+
+  .timetable-preview {
+    padding: 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+
+  .timetable-week-grid {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 7px;
+  }
+
+  .timetable-session-card {
+    break-inside: avoid;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}
