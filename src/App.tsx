@@ -71,6 +71,7 @@ import {
   defaultSettings,
   getFolders,
   initializeVault,
+  initializeTimetables,
   isDesktopVault,
   logActivity,
   readVaultFile,
@@ -90,6 +91,7 @@ import type {
   VaultForm,
   VaultRecord,
   VaultSettings,
+  TimetableDocument,
 } from './lib/vault'
 import { exportSpreadsheet, readSpreadsheet } from './lib/spreadsheet'
 import type { SpreadsheetData } from './lib/spreadsheet'
@@ -833,6 +835,7 @@ function App() {
   const [folders, setFolders] = useState<string[]>([])
   const [settings, setSettings] = useState<VaultSettings>(defaultSettings)
   const [activities, setActivities] = useState<VaultActivity[]>([])
+  const [latestTimetable, setLatestTimetable] = useState<TimetableDocument | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [isDesktop, setIsDesktop] = useState(false)
@@ -861,6 +864,8 @@ function App() {
         setOnlineCollections(vault.collections)
         setSettings(vault.settings)
         setActivities(vault.activities)
+        const timetableState = await initializeTimetables()
+        setLatestTimetable(timetableState.documents[0] ?? null)
         const startupPage = screensByNav[vault.settings.startupPage] ? vault.settings.startupPage : 'Dashboard'
         setActiveNav(startupPage)
         setScreen(screensByNav[startupPage])
@@ -1380,7 +1385,7 @@ function App() {
               <h1>{activeNav}</h1>
               <p>{screen === 'dashboard' ? 'Here is what is happening in your vault today.' : screen === 'forms' ? 'Create, organize, and manage your custom forms.' : screen === 'records' ? 'View and manage all records stored in your vault.' : screen === 'files' ? 'Browse, organize, and manage your local files.' : screen === 'excel' ? 'Import spreadsheet data and export records.' : screen === 'timetable' ? 'Import, filter, edit and export weekly timetables offline.' : screen === 'online' ? 'Create local collection drafts. Publishing requires the future online service.' : screen === 'link-import' ? 'Bring online collection submissions into your local vault.' : screen === 'reports' ? 'Understand the information stored in your vault.' : screen === 'settings' ? 'Configure your app, storage, and data preferences.' : 'Manage this area of your local vault.'}</p>
             </div>
-            {['dashboard', 'forms', 'records', 'files', 'online'].includes(screen) && <button className="primary-button" onClick={() => {
+            {['forms', 'records', 'files', 'online'].includes(screen) && <button className="primary-button" onClick={() => {
               if (screen === 'forms') openBuilder()
               else if (screen === 'records') openRecordModal()
               else if (screen === 'files') document.getElementById('file-upload-input')?.click()
@@ -1414,6 +1419,13 @@ function App() {
                 <div className="panel-heading">
                   <div><h2>Data Collection</h2><p>Manage the structure and contents of your local data.</p></div>
                 </div>
+                {latestTimetable && (
+                  <button className="dashboard-latest-timetable" onClick={() => navigate('Timetable Organizer')}>
+                    <span className="action-icon blue"><FontAwesomeIcon icon={faCalendarDays} /></span>
+                    <span><small>Latest saved timetable</small><strong>{latestTimetable.title}</strong><em>{latestTimetable.sessions.length} sessions · {latestTimetable.semester || 'No semester specified'}</em></span>
+                    <FontAwesomeIcon className="data-link-arrow" icon={faArrowRight} />
+                  </button>
+                )}
                 <div className="data-collection-grid">
                   {[
                     { label: 'Records', icon: faDatabase, detail: 'Browse collected records' },

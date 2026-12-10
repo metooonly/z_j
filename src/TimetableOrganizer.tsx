@@ -324,6 +324,7 @@ export default function TimetableOrganizer() {
   const [sessions, setSessions] = useState<TimetableSession[]>([])
   const [venueReviews, setVenueReviews] = useState<TimetableVenueReview[]>([])
   const [showVenueTools, setShowVenueTools] = useState(false)
+  const [showVenueReview, setShowVenueReview] = useState(false)
   const [venueSearch, setVenueSearch] = useState('')
   const [venueNameInput, setVenueNameInput] = useState('')
   const [venueAliasesInput, setVenueAliasesInput] = useState('')
@@ -1130,8 +1131,8 @@ export default function TimetableOrganizer() {
 
     {selectedDocument && <>
       <section className="timetable-review panel">
-        <div className="timetable-section-heading"><span className="timetable-heading-icon"><FontAwesomeIcon icon={faEye} /></span><div><h2>Venue Extraction Review</h2><p>Check source cells before treating a venue-to-course association as confirmed.</p></div></div>
-        <div className="timetable-review-summary"><span><strong>{sessions.length}</strong> sessions</span><span><strong>{new Set([...sessions.flatMap((session) => session.venueCandidates ?? []), ...venueReviews.flatMap((review) => review.candidates)].map((candidate) => canonicalVenueKey(candidate.canonicalName))).size}</strong> venue names</span><span><strong>{sessions.filter((session) => (session.venueCandidates?.length ?? 0) > 0 && (session.venueStatus === 'Confirmed' || session.venueStatus === 'Manually Added')).length + venueReviews.filter((review) => review.status === 'Confirmed').length}</strong> verified</span><span><strong>{sessions.filter(needsVenueReview).length + venueReviews.filter((review) => review.status !== 'Confirmed').length}</strong> need review</span><span><strong>{new Set([...sessions.flatMap((session) => session.venueCandidates ?? []), ...venueReviews.flatMap((review) => review.candidates)].filter((candidate) => !candidate.recognized).map((candidate) => canonicalVenueKey(candidate.canonicalName))).size}</strong> unrecognized names</span></div>
+        <div className="timetable-section-heading"><span className="timetable-heading-icon"><FontAwesomeIcon icon={faEye} /></span><div><h2>Venue Extraction Review</h2><p>Check source cells before treating a venue-to-course association as confirmed.</p></div><button className="secondary-button timetable-compact-button" onClick={() => setShowVenueReview((current) => !current)}>{showVenueReview ? 'Hide review' : `Review venues · ${sessions.filter(needsVenueReview).length + venueReviews.filter((review) => review.status !== 'Confirmed').length}`}</button></div>
+        {showVenueReview && <><div className="timetable-review-summary"><span><strong>{sessions.length}</strong> sessions</span><span><strong>{new Set([...sessions.flatMap((session) => session.venueCandidates ?? []), ...venueReviews.flatMap((review) => review.candidates)].map((candidate) => canonicalVenueKey(candidate.canonicalName))).size}</strong> venue names</span><span><strong>{sessions.filter((session) => (session.venueCandidates?.length ?? 0) > 0 && (session.venueStatus === 'Confirmed' || session.venueStatus === 'Manually Added')).length + venueReviews.filter((review) => review.status === 'Confirmed').length}</strong> verified</span><span><strong>{sessions.filter(needsVenueReview).length + venueReviews.filter((review) => review.status !== 'Confirmed').length}</strong> need review</span><span><strong>{new Set([...sessions.flatMap((session) => session.venueCandidates ?? []), ...venueReviews.flatMap((review) => review.candidates)].filter((candidate) => !candidate.recognized).map((candidate) => canonicalVenueKey(candidate.canonicalName))).size}</strong> unrecognized names</span></div>
         <div className="timetable-review-list">
           {sessions.filter(needsVenueReview).map((session) => <article className="timetable-review-card" key={session.id}>
             <div className="timetable-review-card-heading"><strong>{session.day}{session.date ? ` · ${session.date}` : ''} · {session.startTime}–{session.endTime} · {session.courseCode || 'Course not assigned'}</strong><span className={`timetable-venue-status ${session.venueStatus?.toLowerCase().replace(/\s+/g, '-') ?? 'needs-review'}`}>{session.venueStatus ?? 'Needs Review'}</span></div>
@@ -1152,6 +1153,7 @@ export default function TimetableOrganizer() {
           </article>)}
           {!sessions.some(needsVenueReview) && !venueReviews.some((review) => review.status !== 'Confirmed') && <p className="timetable-review-empty">All extracted venue associations have been reviewed.</p>}
         </div>
+        </>}
       </section>
 
       {editing && <section className="timetable-corrections panel">

@@ -523,6 +523,48 @@
   margin-top: 13px;
 }
 
+.dashboard-latest-timetable {
+  width: 100%;
+  min-height: 68px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin-top: 13px;
+  padding: 12px;
+  border: 1px solid #edf0f4;
+  border-radius: 7px;
+  background: #fafdff;
+  color: #4c5a6e;
+  text-align: left;
+}
+
+.dashboard-latest-timetable:hover {
+  border-color: #cbd9ed;
+  background: #f7fbff;
+}
+
+.dashboard-latest-timetable > span:nth-child(2) {
+  min-width: 0;
+  display: grid;
+  flex: 1;
+  gap: 3px;
+}
+
+.dashboard-latest-timetable small,
+.dashboard-latest-timetable em {
+  color: #94a0af;
+  font-size: 8px;
+  font-style: normal;
+}
+
+.dashboard-latest-timetable strong {
+  overflow: hidden;
+  color: #344258;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .data-collection-grid button {
   min-height: 68px;
   border: 1px solid #edf0f4;
