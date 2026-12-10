@@ -1,0 +1,2 @@
+1. Venue extraction review, nataka itokee ile list iliyopo pale kwaajili ya kurevie na kurekebisha, baada ya mtu kubonyeza button ya review hapo, ili kutunza space,
+2. Kwenye Dashboard ile sehemu ya inayoonyesha data collections buttons, pale nataka idisplay ile latest filtered saved timetable. ile button ya create new kwenye dashboard iondoe
