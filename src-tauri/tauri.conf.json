@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "My Local Vault",
-  "version": "0.1.18",
+  "version": "0.1.21",
   "identifier": "com.mylocalvault.desktop",
   "build": {
     "frontendDist": "../dist",

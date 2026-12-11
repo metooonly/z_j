@@ -204,6 +204,11 @@
   color: #247748;
 }
 
+.timetable-message.warning {
+  background: #fff8e6;
+  color: #805b16;
+}
+
 .timetable-document-meta {
   display: grid;
   grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr) minmax(180px, 1.3fr);
@@ -436,7 +441,7 @@
 .timetable-editor-head,
 .timetable-edit-row {
   display: grid;
-  grid-template-columns: 1fr .8fr .8fr 1.1fr 1.35fr 1fr 1fr 30px;
+  grid-template-columns: 1fr .95fr .8fr .8fr 1.1fr 1.35fr 1fr 1fr 30px;
   align-items: center;
   gap: 6px;
 }

@@ -43,6 +43,7 @@ import type {
   VenueDictionaryEntry,
 } from './lib/vault'
 import { extractTimetable, mapTimetableRows, normalizeTimetableTime, timetableColumnName } from './lib/timetable'
+import { dayFromTimetableText } from './lib/timetableDate'
 import type { TimetableColumnMapping } from './lib/timetable'
 import { normalizeVenueName } from './lib/venueRecognition'
 import './TimetableOrganizer.css'
@@ -258,6 +259,7 @@ function blankSession(): TimetableSession {
   return {
     id: crypto.randomUUID(),
     day: 'Monday',
+    date: '',
     startTime: '',
     endTime: '',
     courseCode: '',
@@ -276,6 +278,7 @@ function sessionMinutes(value: string): number {
 
 function overlaps(left: TimetableSession, right: TimetableSession): boolean {
   return left.day === right.day &&
+    (!left.date || !right.date || left.date === right.date) &&
     sessionMinutes(left.startTime) >= 0 &&
     sessionMinutes(left.endTime) > sessionMinutes(left.startTime) &&
     sessionMinutes(right.startTime) >= 0 &&
@@ -286,8 +289,14 @@ function overlaps(left: TimetableSession, right: TimetableSession): boolean {
 
 function sessionSort(left: TimetableSession, right: TimetableSession): number {
   return timetableDays.indexOf(left.day) - timetableDays.indexOf(right.day) ||
+    (left.date ?? '').localeCompare(right.date ?? '') ||
     left.startTime.localeCompare(right.startTime) ||
     left.courseCode.localeCompare(right.courseCode)
+}
+
+function formatSessionDate(value: string): string {
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : value
 }
 
 function courseColor(code: string, preferences: TimetablePreferences): string {
@@ -350,6 +359,7 @@ export default function TimetableOrganizer() {
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState('')
   const [message, setMessage] = useState('')
+  const [warning, setWarning] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
 
@@ -433,6 +443,7 @@ export default function TimetableOrganizer() {
     setLecturerFilter('')
     setEditing(false)
     setError('')
+    setWarning('')
     setMessage(adjustedSessions
       ? `Corrected ${adjustedSessions} previously saved daytime end time${adjustedSessions === 1 ? '' : 's'} from 12:00 AM to 12:00 PM. Save the timetable to keep the correction.`
       : '')
@@ -450,6 +461,7 @@ export default function TimetableOrganizer() {
     }
     setBusy(true)
     setError('')
+    setWarning('')
     setMessage('')
     setProgress('Saving the original document locally...')
     let failedStage = 'save the original file locally'
@@ -476,6 +488,7 @@ export default function TimetableOrganizer() {
       await saveTimetableDocument(document)
       setDocuments((current) => [document, ...current])
       selectDocument(document)
+      setWarning(extracted?.warnings.join(' ') ?? '')
       setSourceRows(extracted?.rows ?? [])
       setColumnMapping({})
       setEditing(!document.sessions.length)
@@ -494,8 +507,7 @@ export default function TimetableOrganizer() {
         const reviewCount = document.sessions.filter(needsVenueReview).length +
           (document.venueReviews ?? []).filter((review) => review.status !== 'Confirmed').length
         const venueNote = venueCount ? ` Detected ${venueCount} unique venue name${venueCount === 1 ? '' : 's'}; ${reviewCount} item${reviewCount === 1 ? '' : 's'} need review.` : ''
-        const warnings = extracted?.warnings.length ? ` Note: ${extracted.warnings.join(' ')}` : ''
-        setMessage(`Imported the original document and found ${document.sessions.length} session${document.sessions.length === 1 ? '' : 's'}${extracted?.usedOcr ? ' using offline English OCR' : ''}. Review and correct them below.${venueNote}${warnings}`)
+        setMessage(`Imported the original document and found ${document.sessions.length} session${document.sessions.length === 1 ? '' : 's'}${extracted?.usedOcr ? ' using offline English OCR' : ''}. Review and correct them below.${venueNote}`)
       }
       setProgress('')
     } catch (cause) {
@@ -886,7 +898,7 @@ export default function TimetableOrganizer() {
     const height = pdf.internal.pageSize.getHeight()
     const margin = preferences.orientation === 'landscape' ? 14 : 12
     const contentWidth = width - margin * 2
-    const proportions = preferences.orientation === 'landscape' ? [.14, .17, .27, .20, .22] : [.16, .18, .27, .19, .20]
+    const proportions = preferences.orientation === 'landscape' ? [.12, .13, .17, .22, .18, .18] : [.13, .13, .17, .22, .18, .17]
     const columnWidths = proportions.map((proportion) => contentWidth * proportion)
     const columnStarts = columnWidths.reduce<number[]>((positions, columnWidth) => [...positions, (positions.at(-1) ?? margin) + columnWidth], [margin])
     const tableHeaderHeight = 8
@@ -917,7 +929,7 @@ export default function TimetableOrganizer() {
       pdf.setFont('helvetica', 'bold')
       pdf.setFontSize(8)
       pdf.setTextColor(54, 72, 98)
-      ;['TIME', 'COURSE CODE', 'COURSE', 'VENUE', 'LECTURER'].forEach((label, index) => {
+      ;['TIME', 'DATE', 'COURSE CODE', 'COURSE', 'VENUE', 'LECTURER'].forEach((label, index) => {
         pdf.text(label, columnStarts[index] + 2, top + 5.3)
       })
       return top + tableHeaderHeight
@@ -973,6 +985,7 @@ export default function TimetableOrganizer() {
       }
       const cells = [
         session.startTime && session.endTime ? `${session.startTime}–${session.endTime}` : '—',
+        session.date ? formatSessionDate(session.date) : '—',
         session.courseCode || '—',
         session.courseName || '—',
         session.venue || '—',
@@ -1035,6 +1048,11 @@ export default function TimetableOrganizer() {
 
   const renderSessionEditor = (session: TimetableSession) => <div className="timetable-edit-row" key={session.id}>
     <select aria-label="Session day" value={session.day} onChange={(event) => updateSession(session.id, { day: event.target.value as TimetableDay })}>{timetableDays.map((day) => <option key={day}>{day}</option>)}</select>
+    <input aria-label="Session date" type="date" value={session.date ?? ''} onChange={(event) => {
+      const date = event.target.value
+      const day = date ? dayFromTimetableText(date) : undefined
+      updateSession(session.id, day ? { date, day } : { date })
+    }} />
     <input aria-label="Start time" type="time" value={session.startTime} onChange={(event) => updateSession(session.id, { startTime: event.target.value })} />
     <input aria-label="End time" type="time" value={session.endTime} onChange={(event) => updateSession(session.id, { endTime: event.target.value })} />
     <input aria-label="Course code" value={session.courseCode} placeholder="Course code" onChange={(event) => updateSession(session.id, { courseCode: event.target.value })} />
@@ -1065,6 +1083,7 @@ export default function TimetableOrganizer() {
         </div>
       </div>}
       {error && <div className="timetable-message error" role="alert"><FontAwesomeIcon icon={faTriangleExclamation} />{error}</div>}
+      {warning && <div className="timetable-message warning" role="status"><FontAwesomeIcon icon={faTriangleExclamation} />{warning}</div>}
       {message && <div className="timetable-message success" role="status"><FontAwesomeIcon icon={faCheck} />{message}</div>}
     </section>
 
@@ -1159,12 +1178,12 @@ export default function TimetableOrganizer() {
       {editing && <section className="timetable-corrections panel">
         {sessions.length === 0 && sourceRows.length > 0 && <div className="timetable-column-mapping">
           <div className="timetable-section-heading"><span className="timetable-heading-icon"><FontAwesomeIcon icon={faLayerGroup} /></span><div><h2>Map document columns</h2><p>No sessions were recognized automatically. Select source columns to interpret; no values are invented.</p></div></div>
-          <div className="timetable-mapping-fields">{(['day', 'startTime', 'endTime', 'courseCode', 'courseName', 'venue', 'lecturer'] as const).map((field) => <label key={field}>{field === 'startTime' ? 'Start time' : field === 'endTime' ? 'End time' : field === 'courseCode' ? 'Course code' : field === 'courseName' ? 'Course name' : field[0].toUpperCase() + field.slice(1)}<select value={columnMapping[field] ?? ''} onChange={(event) => setColumnMapping((current) => ({ ...current, [field]: event.target.value === '' ? undefined : Number(event.target.value) }))}><option value="">Not present</option>{Array.from({ length: Math.max(...sourceRows.map((row) => row.length)) }, (_, index) => <option key={index} value={index}>{timetableColumnName(index, sourceRows[0] ?? [])}</option>)}</select></label>)}</div>
+          <div className="timetable-mapping-fields">{(['day', 'date', 'startTime', 'endTime', 'courseCode', 'courseName', 'venue', 'lecturer'] as const).map((field) => <label key={field}>{field === 'startTime' ? 'Start time' : field === 'endTime' ? 'End time' : field === 'courseCode' ? 'Course code' : field === 'courseName' ? 'Course name' : field[0].toUpperCase() + field.slice(1)}<select value={columnMapping[field] ?? ''} onChange={(event) => setColumnMapping((current) => ({ ...current, [field]: event.target.value === '' ? undefined : Number(event.target.value) }))}><option value="">Not present</option>{Array.from({ length: Math.max(...sourceRows.map((row) => row.length)) }, (_, index) => <option key={index} value={index}>{timetableColumnName(index, sourceRows[0] ?? [])}</option>)}</select></label>)}</div>
           <div className="timetable-source-preview"><strong>Extracted source rows (first 5)</strong>{sourceRows.slice(0, 5).map((row, index) => <p key={index}>{row.map((cell, cellIndex) => <span key={cellIndex}><b>{timetableColumnName(cellIndex, sourceRows[0] ?? [])}:</b> {cell || '—'}</span>)}</p>)}</div>
           <button className="secondary-button" onClick={applyColumnMapping}>Apply column mapping</button>
         </div>}
         <div className="timetable-section-heading"><span className="timetable-heading-icon"><FontAwesomeIcon icon={faPen} /></span><div><h2>Review and correct extracted sessions</h2><p>Only source document values or manual corrections are kept.</p></div></div>
-        <div className="timetable-editor-head"><span>Day</span><span>Start</span><span>End</span><span>Course code</span><span>Course name</span><span>Venue</span><span>Lecturer</span><span /></div>
+        <div className="timetable-editor-head"><span>Day</span><span>Date</span><span>Start</span><span>End</span><span>Course code</span><span>Course name</span><span>Venue</span><span>Lecturer</span><span /></div>
         {sessions.map(renderSessionEditor)}
         <div className="timetable-correction-actions"><button className="secondary-button" onClick={() => setSessions((current) => [...current, blankSession()])}><FontAwesomeIcon icon={faPlus} /> Add session</button><button className="primary-button" disabled={busy} onClick={() => void saveTimetable()}><FontAwesomeIcon icon={faFloppyDisk} /> {busy ? 'Saving...' : 'Save corrections'}</button></div>
       </section>}
@@ -1172,7 +1191,7 @@ export default function TimetableOrganizer() {
       <section className="timetable-preview panel" style={{ '--timetable-font-size': `${preferences.fontSize}px` } as CSSProperties}>
         <div className="timetable-preview-heading"><div><p className="eyebrow">FILTERED WEEKLY VIEW</p><h2>{title || 'Weekly timetable'}</h2><p>{semester || 'Semester not specified'} · {filteredSessions.length} of {sessions.length} sessions</p></div><div className="timetable-export-actions"><button className="secondary-button" disabled={!filteredSessions.length || busy} onClick={() => { setFilteredSaveName(`${title || selectedDocument?.title || 'Timetable'} — Filtered`); setShowFilteredSaveDialog(true); setError('') }}><FontAwesomeIcon icon={faFloppyDisk} /> Save filtered</button><button className="secondary-button" disabled={!filteredSessions.length} onClick={() => void makePdf()}><FontAwesomeIcon icon={faFilePdf} /> Export PDF</button><button className="secondary-button" disabled={!filteredSessions.length} onClick={() => window.print()}><FontAwesomeIcon icon={faPrint} /> Print</button></div></div>
         {conflicts.length > 0 && <div className="timetable-conflict" role="status"><FontAwesomeIcon icon={faTriangleExclamation} /><span><strong>{conflicts.length} possible clash{conflicts.length === 1 ? '' : 'es'} among selected courses</strong><small>Parallel exams across the full schedule are normal; only overlaps between different selected course codes are checked.</small>{conflicts.map(([left, right]) => <small key={`${left.id}-${right.id}`}>{left.day}: {left.courseCode} ({left.startTime}-{left.endTime}) overlaps {right.courseCode} ({right.startTime}-{right.endTime})</small>)}</span></div>}
-        {filteredSessions.length ? <div className="timetable-week-grid">{availableDays.filter((day) => filteredSessions.some((session) => session.day === day)).map((day) => <section className="timetable-day-column" key={day}><h3>{day}</h3>{filteredSessions.filter((session) => session.day === day).map((session) => <article className="timetable-session-card" key={session.id} style={{ background: courseColor(session.courseCode, preferences), color: courseForeground(session.courseCode, preferences) }}><strong>{session.courseCode || session.courseName || 'Incomplete session'}</strong>{(session.startTime || session.endTime) && <span><FontAwesomeIcon icon={faClock} /> {session.startTime || '—'}–{session.endTime || '—'}</span>}{session.courseName && session.courseCode && <span>{session.courseName}</span>}{session.venue && <small>{session.venue}</small>}{session.lecturer && <small>{session.lecturer}</small>}</article>)}</section>)}</div> : <div className="timetable-empty"><FontAwesomeIcon icon={faCalendarDays} /><strong>{sessions.length ? 'No sessions match these filters' : 'No timetable sessions yet'}</strong><span>{sessions.length ? 'Try removing a filter or selecting another course code.' : 'Import a timetable document, or add sessions manually.'}</span>{sessions.length === 0 && <button className="secondary-button" onClick={() => setEditing(true)}><FontAwesomeIcon icon={faPlus} /> Add sessions</button>}</div>}
+        {filteredSessions.length ? <div className="timetable-week-grid">{availableDays.filter((day) => filteredSessions.some((session) => session.day === day)).map((day) => <section className="timetable-day-column" key={day}><h3>{day}</h3>{filteredSessions.filter((session) => session.day === day).map((session) => <article className="timetable-session-card" key={session.id} style={{ background: courseColor(session.courseCode, preferences), color: courseForeground(session.courseCode, preferences) }}><strong>{session.courseCode || session.courseName || 'Incomplete session'}</strong>{session.date && <small>{formatSessionDate(session.date)}</small>}{(session.startTime || session.endTime) && <span><FontAwesomeIcon icon={faClock} /> {session.startTime || '—'}–{session.endTime || '—'}</span>}{session.courseName && session.courseCode && <span>{session.courseName}</span>}{session.venue && <small>{session.venue}</small>}{session.lecturer && <small>{session.lecturer}</small>}</article>)}</section>)}</div> : <div className="timetable-empty"><FontAwesomeIcon icon={faCalendarDays} /><strong>{sessions.length ? 'No sessions match these filters' : 'No timetable sessions yet'}</strong><span>{sessions.length ? 'Try removing a filter or selecting another course code.' : 'Import a timetable document, or add sessions manually.'}</span>{sessions.length === 0 && <button className="secondary-button" onClick={() => setEditing(true)}><FontAwesomeIcon icon={faPlus} /> Add sessions</button>}</div>}
       </section>
     </>}
     {showFilteredSaveDialog && <div className="modal-backdrop" role="presentation" onClick={() => {

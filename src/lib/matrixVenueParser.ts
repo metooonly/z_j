@@ -1,5 +1,6 @@
 import type { VenueCandidate, VenueDictionaryEntry } from './vault'
 import { candidatesFromVenueMatches, extractVenueMatches, normalizeVenueName } from './venueRecognition.ts'
+import { extractCourseCodeMatches, looksLikeUnparsedCourseCode } from './courseCode.ts'
 
 // true: "A, B – V" and "A/B – V" share V. Set false to require review for comma-separated courses.
 const COMMA_COURSES_SHARE_VENUES = true
@@ -17,6 +18,7 @@ export type ParsedMatrixCell = {
   strayText: string
   pool: MatrixCellCandidate[]
   poolText: string
+  hasUnparsedCourseCode: boolean
 }
 
 export function alignOmittedBreakCells(rows: string[][], headerIndex: number): string[][] {
@@ -27,21 +29,6 @@ export function alignOmittedBreakCells(rows: string[][], headerIndex: number): s
     if (index <= headerIndex || row.length !== headers.length - 1) return row
     return [...row.slice(0, breakColumn), '', ...row.slice(breakColumn)]
   })
-}
-
-type CourseMatch = {
-  courseCode: string
-  start: number
-  end: number
-}
-
-function matrixCourseMatches(value: string): CourseMatch[] {
-  const expression = /(?<![A-Z0-9])([A-Z]{1,6}(?:\s*\/\s*[A-Z]{1,6})?)\s*-?\s*(\d{3,5}[A-Z]?)(?![A-Z0-9])/gi
-  return [...value.matchAll(expression)].map((match) => ({
-    courseCode: `${match[1].replace(/\s*\/\s*/g, '/').trim()} ${match[2]}`.replace(/\s+/g, ' ').trim(),
-    start: match.index,
-    end: match.index + match[0].length,
-  }))
 }
 
 function venueKey(value: string): string {
@@ -57,7 +44,7 @@ export function parseRoomRowCell(
   if (!canonicalName) return { courseCodes: [] }
   const matchingEntry = venueDictionary.find((venue) => venue.active &&
     [venue.canonicalName, ...venue.aliases].some((alias) => venueKey(alias) === venueKey(canonicalName)))
-  const courseCodes = [...new Set(matrixCourseMatches(courseText).map((course) => course.courseCode))]
+  const courseCodes = [...new Set(extractCourseCodeMatches(courseText).map((course) => course.code))]
   return {
     courseCodes,
     candidate: {
@@ -69,7 +56,7 @@ export function parseRoomRowCell(
 }
 
 export function parseMatrixCell(sourceText: string, venueDictionary: VenueDictionaryEntry[]): ParsedMatrixCell {
-  const result: ParsedMatrixCell = { assignments: new Map(), strays: [], strayText: '', pool: [], poolText: '' }
+  const result: ParsedMatrixCell = { assignments: new Map(), strays: [], strayText: '', pool: [], poolText: '', hasUnparsedCourseCode: false }
   const merge = (target: MatrixCellCandidate[], extra: MatrixCellCandidate[]) => {
     for (const item of extra) {
       if (!target.some((existing) => existing.canonicalName === item.canonicalName)) target.push(item)
@@ -108,13 +95,14 @@ export function parseMatrixCell(sourceText: string, venueDictionary: VenueDictio
       continue
     }
 
-    const courses = matrixCourseMatches(line)
+    const courses = extractCourseCodeMatches(line)
+    if (!courses.length && looksLikeUnparsedCourseCode(line)) result.hasUnparsedCourseCode = true
     const ranges = courses.map(({ start, end }) => [start, end] as [number, number])
     const matches = extractVenueMatches(line, venueDictionary, ranges)
 
     if (courses.length) {
       if (pending.length && !pendingOpen) flushPending()
-      const codes = [...pending, ...courses.map((course) => course.courseCode)]
+      const codes = [...pending, ...courses.map((course) => course.code)]
       pending = []
       if (!matches.length) {
         pending = codes

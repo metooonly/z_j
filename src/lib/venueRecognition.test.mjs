@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { extractVenueMatches, normalizeVenueName, venueStatusForCandidates } from './venueRecognition.ts'
 import { alignOmittedBreakCells, parseMatrixCell, parseRoomRowCell } from './matrixVenueParser.ts'
-import { inferMatrixTimeSlots } from './matrixTime.ts'
+import { extractTimeRangeParts, inferMatrixTimeSlots } from './matrixTime.ts'
+import { extractCourseCodeMatches, looksLikeUnparsedCourseCode } from './courseCode.ts'
+import { dateFromTimetableText, dayFromTimetableText } from './timetableDate.ts'
 
 const dictionary = [
   {
@@ -55,6 +57,33 @@ test('shares a venue across slash-linked courses', () => {
   const parsed = parseMatrixCell('CS/INF 3102 - COL-1', dictionary)
   assert.deepEqual([...parsed.assignments.keys()], ['CS/INF 3102'])
   assert.equal(parsed.assignments.get('CS/INF 3102')?.clear, true)
+})
+
+test('preserves multiword course prefixes and slash-linked course codes', () => {
+  assert.deepEqual(
+    extractCourseCodeMatches('CJM ST 114 (64) — AF 2109/AC 821').map(({ code }) => code),
+    ['CJM ST 114', 'AF 2109', 'AC 821'],
+  )
+  assert.deepEqual(
+    [...parseMatrixCell('CJM ST 114 (64) — COL-1', dictionary).assignments.keys()],
+    ['CJM ST 114'],
+  )
+})
+
+test('flags ambiguous short course codes without confusing numbered room labels', () => {
+  assert.equal(looksLikeUnparsedCourseCode('CS 21 — COL-1'), true)
+  assert.equal(looksLikeUnparsedCourseCode('COL-6 (75)'), false)
+  assert.equal(looksLikeUnparsedCourseCode('DR SHEIN HALL: 430/600'), false)
+})
+
+test('extracts ISO and day-first dates and infers weekdays from date-only rows', () => {
+  assert.equal(dateFromTimetableText('MONDAY 08/02/2027'), '2027-02-08')
+  assert.equal(dateFromTimetableText('2027-02-08'), '2027-02-08')
+  assert.equal(dayFromTimetableText('JUMATATU 08/02/2027'), 'Monday')
+  assert.equal(dayFromTimetableText('08/02/2027'), 'Monday')
+  assert.equal(dayFromTimetableText('08/02/2026'), 'Sunday')
+  assert.equal(dateFromTimetableText('31/02/2027'), '')
+  assert.equal(dayFromTimetableText('31/02/2027'), undefined)
 })
 
 test('keeps bare continuation venue on pending course instead of making it stray', () => {
@@ -114,7 +143,7 @@ test('restores a dropped empty BREAK cell without shifting later courses', () =>
 test('infers afternoon hours from sequential timetable headers without meridiem markers', () => {
   const headers = ['11:00 - 12:00', '12:00 - 1:00', 'BREAK', '2:00 - 3:00', '3:00 - 4:00']
   const parsed = inferMatrixTimeSlots(headers, (header) => {
-    const [start = '', end = ''] = header.split(/\s*-\s*/)
+    const [start, end] = extractTimeRangeParts(header)
     const asTime = (value) => {
       const match = value.match(/^(\d{1,2}):(\d{2})$/)
       return match ? `${String(Number(match[1]) % 24).padStart(2, '0')}:${match[2]}` : ''
@@ -128,4 +157,37 @@ test('infers afternoon hours from sequential timetable headers without meridiem 
     ['14:00', '15:00'],
     ['15:00', '16:00'],
   ])
+})
+
+test('extracts times from a hyphenated matrix header label', () => {
+  const headers = [
+    'DAY & DATE',
+    'MORNING SESSION (07:00AM - 10:00AM)',
+    'MID-MORNING SESSION (11:00AM - 02:00PM)',
+    'AFTERNOON SESSION (03:00PM - 6:00PM)',
+  ]
+  const parseRange = (header) => {
+    const asTime = (value) => {
+      const match = value.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i)
+      if (!match) return ''
+      let hour = Number(match[1])
+      if (match[3].toUpperCase() === 'PM' && hour < 12) hour += 12
+      if (match[3].toUpperCase() === 'AM' && hour === 12) hour = 0
+      return `${String(hour).padStart(2, '0')}:${match[2]}`
+    }
+    const [start, end] = extractTimeRangeParts(header)
+    return [asTime(start), asTime(end)]
+  }
+
+  assert.deepEqual(extractTimeRangeParts(headers[2]), ['11:00AM', '02:00PM'])
+  assert.deepEqual(inferMatrixTimeSlots(headers, parseRange), [
+    ['', ''],
+    ['07:00', '10:00'],
+    ['11:00', '14:00'],
+    ['15:00', '18:00'],
+  ])
+})
+
+test('extracts dotted time ranges with Swahili range wording', () => {
+  assert.deepEqual(extractTimeRangeParts('ASUBUHI 7.00 AM hadi 10.00 AM'), ['7.00 AM', '10.00 AM'])
 })

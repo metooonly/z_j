@@ -9,7 +9,9 @@ import { timetableDays } from './vault'
 import type { TimetableDay, TimetableSession, TimetableVenueReview, VenueDictionaryEntry } from './vault'
 import { candidatesFromVenueMatches, extractVenueMatches, venueStatusForCandidates } from './venueRecognition'
 import { alignOmittedBreakCells, parseMatrixCell, parseRoomRowCell } from './matrixVenueParser'
-import { inferMatrixTimeSlots } from './matrixTime'
+import { extractCourseCodeMatches, looksLikeUnparsedCourseCode } from './courseCode'
+import { extractTimeRangeParts, inferMatrixTimeSlots } from './matrixTime'
+import { dateFromTimetableText, dayFromTimetableText } from './timetableDate'
 
 export type TimetableExtraction = {
   sheets: string[]
@@ -30,16 +32,22 @@ export type TimetableColumn = 'day' | 'date' | 'startTime' | 'endTime' | 'course
 export type TimetableColumnMapping = Partial<Record<TimetableColumn, number>>
 type Column = TimetableColumn
 type HeaderMapping = TimetableColumnMapping
+type UnparsedCourseCell = { sourceReference: string; sourceText: string }
+type MatrixExtraction = {
+  sessions: TimetableSession[]
+  venueReviews: TimetableVenueReview[]
+  unparsedCourseCells: UnparsedCourseCell[]
+}
 
 const headerAliases: Record<Column, string[]> = {
-  day: ['day', 'weekday'],
-  date: ['date', 'examdate', 'classdate'],
-  startTime: ['start', 'starttime', 'from', 'timefrom', 'begin', 'begins'],
-  endTime: ['end', 'endtime', 'to', 'timeto', 'finish', 'until'],
-  courseCode: ['coursecode', 'unitcode', 'subjectcode', 'modulecode'],
-  courseName: ['coursename', 'unitname', 'subjectname', 'modulename', 'title'],
-  venue: ['venue', 'room', 'location', 'classroom', 'place'],
-  lecturer: ['lecturer', 'instructor', 'teacher', 'tutor', 'facilitator'],
+  day: ['day', 'weekday', 'siku'],
+  date: ['date', 'examdate', 'classdate', 'tarehe'],
+  startTime: ['start', 'starttime', 'from', 'timefrom', 'begin', 'begins', 'mudawakuanza', 'kuanza'],
+  endTime: ['end', 'endtime', 'to', 'timeto', 'finish', 'until', 'mudawakumaliza', 'kumaliza'],
+  courseCode: ['coursecode', 'unitcode', 'subjectcode', 'modulecode', 'msimbokozi', 'msimbosomo'],
+  courseName: ['coursename', 'unitname', 'subjectname', 'modulename', 'title', 'jinalakozi', 'jinalasomo'],
+  venue: ['venue', 'room', 'location', 'classroom', 'place', 'ukumbi', 'chumba', 'mahali'],
+  lecturer: ['lecturer', 'instructor', 'teacher', 'tutor', 'facilitator', 'mhadhiri'],
 }
 
 function normalized(value: string): string {
@@ -55,12 +63,11 @@ function isDay(value: string): value is TimetableDay {
 }
 
 function dayFromText(value: string): TimetableDay | undefined {
-  const match = value.match(/\b(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b/i)
-  return match && isDay(match[1]) ? timetableDays.find((day) => day.toLowerCase() === match[1].toLowerCase()) : undefined
+  return dayFromTimetableText(value)
 }
 
 export function normalizeTimetableTime(value: string): string {
-  const normalizedTime = value.trim().replace(/(\d)\s*:\s*(\d{2})/g, '$1:$2')
+  const normalizedTime = value.trim().replace(/(\d)\s*[:.]\s*(\d{2})/g, '$1:$2')
   const match = normalizedTime.match(/\b(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?\b/i)
   if (!match) return ''
   let hour = Number(match[1])
@@ -78,12 +85,12 @@ export function normalizeTimetableTime(value: string): string {
 }
 
 function timeRange(value: string, warnings?: string[]): [string, string] {
-  const parts = value.split(/\s*(?:-|–|—|to)\s*/i)
-  if (parts.length < 2) return ['', '']
-  const startTime = normalizeTimetableTime(parts[0])
-  let endTime = normalizeTimetableTime(parts[1])
+  const [startPart, endPart] = extractTimeRangeParts(value)
+  if (!startPart || !endPart) return ['', '']
+  const startTime = normalizeTimetableTime(startPart)
+  let endTime = normalizeTimetableTime(endPart)
   const startHour = Number(startTime.slice(0, 2))
-  const endIsMidnight = /^\s*12\s*:\s*0{1,2}\s*a\.?m\.?\s*$/i.test(parts[1])
+  const endIsMidnight = /^\s*12\s*[:.]\s*0{1,2}\s*a\.?m\.?\s*$/i.test(endPart)
   if (endIsMidnight && startHour >= 6 && startHour < 12 && endTime <= startTime) {
     endTime = '12:00'
     const warning = 'The source labels a daytime end time as 12 AM; it was interpreted as 12 PM (noon). Check the affected slot before saving.'
@@ -93,21 +100,11 @@ function timeRange(value: string, warnings?: string[]): [string, string] {
 }
 
 function courseCodeFrom(value: string): string {
-  const code = value.match(/\b[A-Z]{2,6}(?:[\s-]*\d{1,5}[A-Z]?)(?:[\s-]+\d{1,3})?\b/i)?.[0]
-  return code?.replace(/\s+/g, ' ').trim() ?? ''
-}
-
-function dateFromText(value: string): string {
-  const match = value.match(/\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b/)
-  if (!match) return ''
-  return `${match[3]}-${match[2].padStart(2, '0')}-${match[1].padStart(2, '0')}`
+  return extractCourseCodeMatches(value)[0]?.code ?? ''
 }
 
 function dayFromMatrixCell(value: string): TimetableDay | undefined {
-  const match = value.match(/\b(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b/i)
-  return match && isDay(match[1])
-    ? timetableDays.find((day) => day.toLowerCase() === match[1].toLowerCase())
-    : undefined
+  return dayFromTimetableText(value)
 }
 
 function extractMatrixTableSessions(
@@ -116,22 +113,23 @@ function extractMatrixTableSessions(
   venueDictionary: VenueDictionaryEntry[],
   tableNumber: number,
   tableDay?: TimetableDay,
-): { sessions: TimetableSession[]; venueReviews: TimetableVenueReview[] } {
+): MatrixExtraction {
   const headerIndex = rows.findIndex((row) =>
-    row.filter((cell) => timeRange(cell).every(Boolean)).length >= 2 &&
-    (normalized(row[0] ?? '').includes('day') ||
-      ['room', 'venue', 'location', 'classroom'].some((header) => normalized(row[0] ?? '').includes(header))),
+    row.filter((cell) => timeRange(cell).every(Boolean)).length >= 1 &&
+    (['day', 'weekday', 'date', 'siku', 'tarehe'].some((header) => normalized(row[0] ?? '').includes(header)) ||
+      ['room', 'venue', 'location', 'classroom', 'ukumbi', 'chumba'].some((header) => normalized(row[0] ?? '').includes(header))),
   )
-  if (headerIndex < 0) return { sessions: [], venueReviews: [] }
+  if (headerIndex < 0) return { sessions: [], venueReviews: [], unparsedCourseCells: [] }
 
   const alignedRows = alignOmittedBreakCells(rows, headerIndex)
   const headers = alignedRows[headerIndex]
   const timeSlots = inferMatrixTimeSlots(headers, (header) => timeRange(header, warnings))
   const firstHeader = normalized(headers[0] ?? '')
-  const roomRows = ['room', 'venue', 'location', 'classroom'].some((header) => firstHeader.includes(header))
+  const roomRows = ['room', 'venue', 'location', 'classroom', 'ukumbi', 'chumba'].some((header) => firstHeader.includes(header))
   if (roomRows) {
-    if (!tableDay) return { sessions: [], venueReviews: [] }
+    if (!tableDay) return { sessions: [], venueReviews: [], unparsedCourseCells: [] }
     const sessions: TimetableSession[] = []
+    const unparsedCourseCells: UnparsedCourseCell[] = []
     for (let rowIndex = headerIndex + 1; rowIndex < alignedRows.length; rowIndex += 1) {
       const row = alignedRows[rowIndex]
       const venueLabel = row[0]?.trim() ?? ''
@@ -141,6 +139,12 @@ function extractMatrixTableSessions(
         const sourceText = row[column]?.trim() ?? ''
         if (!startTime || !endTime || !sourceText) continue
         const parsed = parseRoomRowCell(sourceText, venueLabel, venueDictionary)
+        if (!parsed.courseCodes.length && looksLikeUnparsedCourseCode(sourceText)) {
+          unparsedCourseCells.push({
+            sourceReference: `Table ${tableNumber}, row ${rowIndex + 1}, column ${column + 1}`,
+            sourceText,
+          })
+        }
         if (!parsed.candidate) continue
         for (const courseCode of parsed.courseCodes) {
           sessions.push({
@@ -161,17 +165,36 @@ function extractMatrixTableSessions(
         }
       }
     }
-    return { sessions, venueReviews: [] }
+    return { sessions, venueReviews: [], unparsedCourseCells }
   }
 
   const sessions: TimetableSession[] = []
   const venueReviews: TimetableVenueReview[] = []
+  const unparsedCourseCells: UnparsedCourseCell[] = []
   let currentDay: TimetableDay | undefined
+  let currentDate = ''
 
   for (let rowIndex = headerIndex + 1; rowIndex < alignedRows.length; rowIndex += 1) {
     const row = alignedRows[rowIndex]
-    const rowDay = dayFromMatrixCell(row[0] ?? '') ?? currentDay
-    if (!rowDay) continue
+    const rowLabel = row[0]?.trim() ?? ''
+    const explicitDay = dayFromMatrixCell(rowLabel)
+    const explicitDate = dateFromTimetableText(rowLabel)
+    const rowDay = explicitDay ?? currentDay
+    if (explicitDate) currentDate = explicitDate
+    else if (explicitDay && rowLabel) currentDate = ''
+    if (!rowDay) {
+      for (let column = 1; column < row.length; column += 1) {
+        const [startTime, endTime] = timeSlots[column] ?? ['', '']
+        const sourceText = row[column]?.trim() ?? ''
+        if (startTime && endTime && looksLikeUnparsedCourseCode(sourceText)) {
+          unparsedCourseCells.push({
+            sourceReference: `Table ${tableNumber}, row ${rowIndex + 1}, column ${column + 1}`,
+            sourceText,
+          })
+        }
+      }
+      continue
+    }
     currentDay = rowDay
     for (let column = 1; column < row.length; column += 1) {
       const [startTime, endTime] = timeSlots[column] ?? ['', '']
@@ -180,8 +203,11 @@ function extractMatrixTableSessions(
       if (!sourceText) continue
       const sourceReference = `Table ${tableNumber}, row ${rowIndex + 1}, column ${column + 1}`
       const parsed = parseMatrixCell(sourceText, venueDictionary)
+      if (parsed.hasUnparsedCourseCode && !parsed.assignments.size && !parsed.strays.length && !parsed.pool.length) {
+        unparsedCourseCells.push({ sourceReference, sourceText })
+      }
 
-      const sourceDate = dateFromText(row[0] ?? '')
+      const sourceDate = explicitDate || currentDate
       const addReview = (label: string, candidates: ReturnType<typeof candidatesFromVenueMatches>, text: string) => {
         if (!candidates.length) return
         venueReviews.push({
@@ -220,7 +246,7 @@ function extractMatrixTableSessions(
       }
     }
   }
-  return { sessions, venueReviews }
+  return { sessions, venueReviews, unparsedCourseCells }
 }
 
 function extractMatrixSessions(
@@ -228,13 +254,25 @@ function extractMatrixSessions(
   warnings: string[],
   venueDictionary: VenueDictionaryEntry[],
   tableDays: Array<TimetableDay | undefined> = [],
-): { sessions: TimetableSession[]; venueReviews: TimetableVenueReview[] } {
-  return tables.reduce((result, rows, index) => {
+): MatrixExtraction {
+  return tables.reduce<MatrixExtraction>((result, rows, index) => {
     const extracted = extractMatrixTableSessions(rows, warnings, venueDictionary, index + 1, tableDays[index])
     result.sessions.push(...extracted.sessions)
     result.venueReviews.push(...extracted.venueReviews)
+    result.unparsedCourseCells.push(...extracted.unparsedCourseCells)
     return result
-  }, { sessions: [] as TimetableSession[], venueReviews: [] as TimetableVenueReview[] })
+  }, { sessions: [] as TimetableSession[], venueReviews: [] as TimetableVenueReview[], unparsedCourseCells: [] })
+}
+
+function addUnparsedCourseWarning(warnings: string[], cells: UnparsedCourseCell[]): void {
+  if (!cells.length) return
+  const examples = cells.slice(0, 3).map(({ sourceReference, sourceText }) =>
+    `${sourceReference}: "${sourceText.slice(0, 100)}${sourceText.length > 100 ? '…' : ''}"`,
+  )
+  const remaining = cells.length - examples.length
+  warnings.push(
+    `Possible course entries in ${cells.length} source cell${cells.length === 1 ? '' : 's'} could not be matched automatically. Check ${examples.join('; ')}${remaining ? `; and ${remaining} more cell${remaining === 1 ? '' : 's'}` : ''}.`,
+  )
 }
 
 function headerMapping(row: string[]): HeaderMapping | undefined {
@@ -257,11 +295,11 @@ function parseGridRow(
   venueDictionary: VenueDictionaryEntry[] = [],
   sourceReference = '',
 ): { session?: Omit<TimetableSession, 'id'>; day: string } {
+  const value = (column: Column) => mapping?.[column] === undefined ? '' : (row[mapping[column]!] ?? '').trim()
   const cells = row.map((cell) => cell.trim()).filter(Boolean)
   const dayCell = mapping?.day === undefined ? cells.find((cell) => dayFromText(cell)) ?? '' : (row[mapping.day] ?? '').trim()
-  const resolvedDay = dayFromText(dayCell)
+  const resolvedDay = dayFromText(dayCell) ?? dayFromText(value('date'))
   const day: TimetableDay | '' = resolvedDay ?? (isDay(previousDay) ? previousDay : '')
-  const value = (column: Column) => mapping?.[column] === undefined ? '' : (row[mapping[column]!] ?? '').trim()
   const timeText = mapping?.startTime === undefined ? cells.find((cell) => timeRange(cell).every(Boolean)) ?? '' : value('startTime')
   let [startTime, endTime] = mapping?.endTime === undefined ? timeRange(timeText) : [normalizeTimetableTime(timeText), normalizeTimetableTime(value('endTime'))]
   if (!startTime || !endTime) {
@@ -285,7 +323,7 @@ function parseGridRow(
     day,
     session: {
       day,
-      date: dateFromText(value('date') || dayCell),
+      date: dateFromTimetableText(value('date') || dayCell),
       startTime,
       endTime,
       courseCode,
@@ -474,26 +512,36 @@ export async function extractTimetable(
   let text = ''
   let sheets: string[] = []
   let usedOcr = false
+  const warnings: string[] = []
 
   if (extension === 'xlsx') {
     progress('Reading Excel worksheets offline...')
     const result = await extractExcel(file)
     sheets = result.sheets
-    const matrix = extractMatrixSessions(result.tables, [], venueDictionary)
+    const matrix = extractMatrixSessions(result.tables, warnings, venueDictionary)
+    addUnparsedCourseWarning(warnings, matrix.unparsedCourseCells)
     if (matrix.sessions.length || matrix.venueReviews.length) {
-      return { sheets, ...matrix, rows: result.rows, text: result.rows.map((row) => row.join('\t')).join('\n'), usedOcr, warnings: [] }
+      return {
+        sheets,
+        sessions: matrix.sessions,
+        venueReviews: matrix.venueReviews,
+        rows: result.rows,
+        text: result.rows.map((row) => row.join('\t')).join('\n'),
+        usedOcr,
+        warnings,
+      }
     }
     const sessions = extractSessions(result.rows, venueDictionary)
-    return { sheets, sessions, venueReviews: [], rows: result.rows, text: result.rows.map((row) => row.join('\t')).join('\n'), usedOcr, warnings: [] }
+    return { sheets, sessions, venueReviews: [], rows: result.rows, text: result.rows.map((row) => row.join('\t')).join('\n'), usedOcr, warnings }
   }
   if (extension === 'docx') {
     progress('Extracting Word text and tables offline...')
     const result = await extractDocx(file)
     text = result.text
-    const warnings: string[] = []
     const matrix = extractMatrixSessions(result.tables, warnings, venueDictionary, result.tableDays)
+    addUnparsedCourseWarning(warnings, matrix.unparsedCourseCells)
     if (matrix.sessions.length || matrix.venueReviews.length) {
-      return { sheets, ...matrix, rows: result.tableRows, text, usedOcr, warnings }
+      return { sheets, sessions: matrix.sessions, venueReviews: matrix.venueReviews, rows: result.tableRows, text, usedOcr, warnings }
     }
   } else if (extension === 'pdf') {
     progress('Reading PDF pages offline...')
@@ -505,7 +553,8 @@ export async function extractTimetable(
   }
 
   const rows = textRows(text)
-  const matrix = extractMatrixSessions([rows], [], venueDictionary)
+  const matrix = extractMatrixSessions([rows], warnings, venueDictionary)
+  addUnparsedCourseWarning(warnings, matrix.unparsedCourseCells)
   return {
     sheets,
     sessions: matrix.sessions.length || matrix.venueReviews.length ? matrix.sessions : extractSessions(rows, venueDictionary),
@@ -513,7 +562,7 @@ export async function extractTimetable(
     rows,
     text,
     usedOcr,
-    warnings: [],
+    warnings,
   }
 }
 
