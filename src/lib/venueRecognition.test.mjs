@@ -78,8 +78,10 @@ test('flags ambiguous short course codes without confusing numbered room labels'
 
 test('extracts ISO and day-first dates and infers weekdays from date-only rows', () => {
   assert.equal(dateFromTimetableText('MONDAY 08/02/2027'), '2027-02-08')
+  assert.equal(dateFromTimetableText('MONDAY08/02/2027'), '2027-02-08')
   assert.equal(dateFromTimetableText('2027-02-08'), '2027-02-08')
   assert.equal(dayFromTimetableText('JUMATATU 08/02/2027'), 'Monday')
+  assert.equal(dayFromTimetableText('MONDAY08/02/2027'), 'Monday')
   assert.equal(dayFromTimetableText('08/02/2027'), 'Monday')
   assert.equal(dayFromTimetableText('08/02/2026'), 'Sunday')
   assert.equal(dateFromTimetableText('31/02/2027'), '')

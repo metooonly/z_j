@@ -124,6 +124,14 @@ function extractMatrixTableSessions(
   const alignedRows = alignOmittedBreakCells(rows, headerIndex)
   const headers = alignedRows[headerIndex]
   const timeSlots = inferMatrixTimeSlots(headers, (header) => timeRange(header, warnings))
+  headers.forEach((header, index) => {
+    const [start, end] = extractTimeRangeParts(header)
+    if (!start || !end || (timeSlots[index]?.[0] && timeSlots[index]?.[1])) return
+    const [startTime, endTime] = timeRange(header)
+    if (startTime && endTime && endTime <= startTime) timeSlots[index] = [startTime, '']
+    const warning = `The session column "${header}" has an invalid or ambiguous end time. Its courses were kept without an end time; check the source timetable.`
+    if (!warnings.includes(warning)) warnings.push(warning)
+  })
   const firstHeader = normalized(headers[0] ?? '')
   const roomRows = ['room', 'venue', 'location', 'classroom', 'ukumbi', 'chumba'].some((header) => firstHeader.includes(header))
   if (roomRows) {
@@ -137,7 +145,7 @@ function extractMatrixTableSessions(
       for (let column = 1; column < row.length; column += 1) {
         const [startTime, endTime] = timeSlots[column] ?? ['', '']
         const sourceText = row[column]?.trim() ?? ''
-        if (!startTime || !endTime || !sourceText) continue
+        if (!startTime || !sourceText) continue
         const parsed = parseRoomRowCell(sourceText, venueLabel, venueDictionary)
         if (!parsed.courseCodes.length && looksLikeUnparsedCourseCode(sourceText)) {
           unparsedCourseCells.push({
@@ -184,9 +192,9 @@ function extractMatrixTableSessions(
     else if (explicitDay && rowLabel) currentDate = ''
     if (!rowDay) {
       for (let column = 1; column < row.length; column += 1) {
-        const [startTime, endTime] = timeSlots[column] ?? ['', '']
+        const [startTime] = timeSlots[column] ?? ['', '']
         const sourceText = row[column]?.trim() ?? ''
-        if (startTime && endTime && looksLikeUnparsedCourseCode(sourceText)) {
+        if (startTime && looksLikeUnparsedCourseCode(sourceText)) {
           unparsedCourseCells.push({
             sourceReference: `Table ${tableNumber}, row ${rowIndex + 1}, column ${column + 1}`,
             sourceText,
@@ -198,7 +206,7 @@ function extractMatrixTableSessions(
     currentDay = rowDay
     for (let column = 1; column < row.length; column += 1) {
       const [startTime, endTime] = timeSlots[column] ?? ['', '']
-      if (!startTime || !endTime) continue
+      if (!startTime) continue
       const sourceText = row[column].trim()
       if (!sourceText) continue
       const sourceReference = `Table ${tableNumber}, row ${rowIndex + 1}, column ${column + 1}`
@@ -420,9 +428,14 @@ async function extractDocx(file: File): Promise<{ text: string; tableRows: strin
   const tables = tableElements.map((table) =>
     Array.from(table.querySelectorAll('tr')).map((row) =>
       Array.from(row.querySelectorAll('th, td')).map((cell) => {
+        const textWithLineBreaks = (block: Element) => {
+          const clone = block.cloneNode(true) as Element
+          clone.querySelectorAll('br').forEach((lineBreak) => lineBreak.replaceWith('\n'))
+          return clone.textContent?.trim() ?? ''
+        }
         const blocks = Array.from(cell.querySelectorAll('p, li'))
           .filter((block) => !block.parentElement?.closest('p, li'))
-          .map((block) => block.textContent?.trim() ?? '')
+          .map(textWithLineBreaks)
           .filter(Boolean)
         return blocks.length ? blocks.join('\n') : cell.textContent?.trim() ?? ''
       }),

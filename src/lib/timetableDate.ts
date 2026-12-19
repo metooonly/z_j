@@ -34,16 +34,16 @@ function validIsoDate(year: number, month: number, day: number): string {
 }
 
 export function dateFromTimetableText(value: string): string {
-  const iso = value.match(/\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/)
+  const iso = value.match(/(?<!\d)(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?!\d)/)
   if (iso) return validIsoDate(Number(iso[1]), Number(iso[2]), Number(iso[3]))
 
-  const dayFirst = value.match(/\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b/)
+  const dayFirst = value.match(/(?<!\d)(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?!\d)/)
   if (!dayFirst) return ''
   return validIsoDate(Number(dayFirst[3]), Number(dayFirst[2]), Number(dayFirst[1]))
 }
 
 export function dayFromTimetableText(value: string): TimetableDay | undefined {
-  const dayMatch = value.match(/\b(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|Jumatatu|Jumanne|Jumatano|Alhamisi|Ijumaa|Jumamosi|Jumapili)\b/i)
+  const dayMatch = value.match(/\b(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|Jumatatu|Jumanne|Jumatano|Alhamisi|Ijumaa|Jumamosi|Jumapili)(?=\b|\d{1,2}[/-])/i)
   if (dayMatch) return dayNames[dayMatch[1].toLowerCase()]
 
   const date = dateFromTimetableText(value)
